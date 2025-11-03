@@ -1,0 +1,35 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(dir:*)",
+      "Bash(test:*)",
+      "Bash(cat:*)",
+      "Bash(node --check:*)",
+      "mcp__ide__getDiagnostics",
+      "Bash(npm run build:*)",
+      "Bash(node:*)",
+      "Bash(tree /F \"C:\\Users\\hkcha\\OneDrive\\Desktop\\Mapple_GIS\\Frontend\" /A)",
+      "Bash(tree:*)",
+      "Bash(npm start)",
+      "Bash(netstat:*)",
+      "Bash(findstr:*)",
+      "Bash(taskkill:*)",
+      "Bash(mysql:*)",
+      "WebFetch(domain:apis.mappls.com)",
+      "WebSearch",
+      "WebFetch(domain:github.com)",
+      "Bash(where:*)",
+      "Bash(timeout /t 10)",
+      "Bash(for file in DistanceMeasurementTool.tsx PolygonDrawingTool.tsx ElevationProfileTool.tsx InfrastructureManagementTool.tsx SectorRFTool.tsx)",
+      "Bash(do echo \"=== $file ===\")",
+      "Bash(done)",
+      "Bash(npx tsc:*)",
+      "WebFetch(domain:developer.mappls.com)",
+      "Bash(timeout /t 2)",
+      "WebFetch(domain:about.mappls.com)",
+      "Bash(tasklist:*)"
+    ],
+    "deny": [],
+    "ask": []
+  }
+}
