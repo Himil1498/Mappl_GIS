@@ -22,7 +22,7 @@ interface MapSettingsProps {
   onClose: () => void;
   settings: BoundarySettings;
   onSettingsChange: (settings: BoundarySettings) => void;
-  map: google.maps.Map | null;
+  map: any | null; // Mappls map instance
   currentPreferences?: MapPreferences;
   onSaveAllPreferences?: (prefs: MapPreferences) => void;
 }

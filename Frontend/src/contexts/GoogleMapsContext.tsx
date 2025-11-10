@@ -10,13 +10,32 @@ import { setMapInstance, setViewport } from "../store/slices/mapSlice";
 import { addNotification } from "../store/slices/uiSlice";
 import { loadIndiaBoundary } from "../utils/indiaBoundaryCheck";
 
+interface MapOptions {
+  center?: { lat: number; lng: number };
+  zoom?: number;
+  mapTypeId?: string;
+  restriction?: any;
+  disableDefaultUI?: boolean;
+  zoomControl?: boolean;
+  mapTypeControl?: boolean;
+  scaleControl?: boolean;
+  streetViewControl?: boolean;
+  fullscreenControl?: boolean;
+  rotateControl?: boolean;
+  panControl?: boolean;
+  styles?: any[];
+  gestureHandling?: string;
+  keyboardShortcuts?: boolean;
+  clickableIcons?: boolean;
+}
+
 interface GoogleMapsContextType {
   isLoaded: boolean;
   loadError: string | null;
   mapInstance: any | null;
   createMap: (
     container: HTMLElement,
-    customOptions?: Partial<google.maps.MapOptions>
+    customOptions?: Partial<MapOptions>
   ) => any;
   geocoder: any | null;
   directionsService: any | null;
@@ -194,7 +213,7 @@ export const GoogleMapsProvider: React.FC<GoogleMapsProviderProps> = ({
 
   const createMap = (
     container: HTMLElement,
-    customOptions?: Partial<google.maps.MapOptions>
+    customOptions?: Partial<MapOptions>
   ) => {
     if (!isLoaded || !window.google) {
       console.warn("Google Maps API not loaded yet");

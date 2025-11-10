@@ -1,6 +1,14 @@
+/// <reference path="./mappls.d.ts" />
+
 // Search Types
 export type SearchType = 'place' | 'coordinates' | 'savedData';
 export type SearchSource = 'places' | 'saved' | 'coordinates';
+
+// Coordinate type compatible with both Google Maps and Mappl
+export interface LatLngLiteral {
+  lat: number;
+  lng: number;
+}
 
 export interface SearchQuery {
   id: string;
@@ -14,7 +22,7 @@ export interface SearchResult {
   id: string;
   name: string;
   type: SearchType;
-  location: google.maps.LatLngLiteral;
+  location: LatLngLiteral;
   address?: string;
   placeId?: string;
   data?: any;
@@ -27,7 +35,7 @@ export interface Bookmark {
   name: string;
   description?: string;
   type: SearchType;
-  location: google.maps.LatLngLiteral;
+  location: LatLngLiteral;
   category?: string;
   data?: any;
   createdAt: Date;

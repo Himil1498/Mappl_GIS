@@ -15,7 +15,7 @@ import EnhancedSelect from "../common/EnhancedSelect";
 import * as apiService from "../../services/apiService";
 
 interface MapToolbarProps {
-  map: google.maps.Map | null;
+  map: any | null; // Mappls map instance
   layersState: {
     Distance: { visible: boolean; count: number };
     Polygon: { visible: boolean; count: number };

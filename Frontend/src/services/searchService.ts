@@ -91,14 +91,11 @@ export class SearchService {
     const { lat, lng } = parsed;
 
     try {
-      // Use Mappls Reverse Geocoding API
-      const mapplsKey = process.env.REACT_APP_MAPPLS_SDK_KEY || "8956e55f92f8b202fcc5a9137b658db7";
-      const response = await fetch(
-        `https://apis.mappls.com/advancedmaps/v1/${mapplsKey}/rev_geocode?lat=${lat}&lng=${lng}`
-      );
+      // Use backend proxy for Mappls Reverse Geocoding API
+      const response = await apiService.mapplsReverseGeocode(lat, lng);
 
-      if (response.ok) {
-        const data = await response.json();
+      if (response && response.success && response.data) {
+        const data = response.data;
         const address = data?.results?.[0]?.formatted_address || `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
 
         return [
@@ -130,18 +127,15 @@ export class SearchService {
   }
 
   /**
-   * Search for places using Mappls Text Search API
+   * Search for places using Mappls Text Search API (via backend proxy)
    */
   private async searchPlaces(query: string): Promise<SearchResult[]> {
     try {
-      // Use Mappls Text Search API
-      const mapplsKey = process.env.REACT_APP_MAPPLS_SDK_KEY || "8956e55f92f8b202fcc5a9137b658db7";
-      const response = await fetch(
-        `https://apis.mappls.com/advancedmaps/v1/${mapplsKey}/atlas/search?query=${encodeURIComponent(query)}&region=IND`
-      );
+      // Use backend proxy to avoid CORS issues
+      const response = await apiService.mapplsSearchPlaces(query);
 
-      if (response.ok) {
-        const data = await response.json();
+      if (response && response.success && response.data) {
+        const data = response.data;
 
         if (data.suggestedLocations && data.suggestedLocations.length > 0) {
           const searchResults: SearchResult[] = data.suggestedLocations.map(
@@ -183,8 +177,15 @@ export class SearchService {
           );
         }
       }
-    } catch (error) {
+    } catch (error: any) {
       console.error("Mappls Places API error:", error);
+
+      // Check if it's a 503 error with configuration message
+      if (error.response?.status === 503 && error.response?.data?.suggestion) {
+        console.warn('⚠️ Mappls Search API not configured:', error.response.data.error);
+        console.info('💡 Suggestion:', error.response.data.suggestion);
+        // Return empty results silently - saved data search will still work
+      }
     }
 
     return [];

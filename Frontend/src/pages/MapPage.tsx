@@ -1127,16 +1127,247 @@ const MapPage: React.FC = () => {
 
   // Load and style India GeoJSON with user's assigned regions highlighted
   useEffect(() => {
-    if (mapInstance && assignedRegions.length > 0) {
-      // For Mappls, we load GeoJSON and render polygons using the MapProvider
-      // Skip this for now as it requires significant refactoring
-      // The map will work without region highlighting initially
-      console.log("📍 Map instance ready, regions:", assignedRegions.length);
+    console.log("🔍 Boundary effect triggered:", {
+      hasMapInstance: !!mapInstance,
+      boundaryEnabled: boundarySettings.enabled,
+      assignedRegionsCount: assignedRegions.length,
+      assignedRegions: assignedRegions,
+      user: user ? { email: user.email, role: user.role } : null
+    });
 
-      // TODO: Implement region highlighting with Mappls GeoJSON layer
-      // This will require using MapProvider to create polygon overlays
+    if (!mapInstance) {
+      console.warn("⚠️ Cannot load boundaries: Map instance not available");
       return;
     }
+
+    if (!boundarySettings.enabled) {
+      console.warn("⚠️ Cannot load boundaries: Boundaries disabled in settings");
+      console.info("💡 Enable boundaries in Map Settings (gear icon) → Boundary tab");
+      return;
+    }
+
+    if (assignedRegions.length === 0) {
+      console.error("❌ Cannot load boundaries: No assigned regions");
+      console.error("   User:", user?.email, "Role:", user?.role);
+      console.error("   This should not happen for Admin users!");
+      console.error("💡 Check getUserAssignedRegions function in regionMapping.ts");
+      return;
+    }
+
+    console.log("📍 Loading India state boundaries and highlighting regions...");
+    console.log("🗺️ Assigned regions:", assignedRegions);
+    console.log("🗺️ Using Mappls Polygon API (Leaflet not required)");
+
+    // Clean up existing polygons if any
+    if (dataLayerRef.current) {
+      try {
+        // dataLayerRef.current is an array of Mappls Polygons
+        if (Array.isArray(dataLayerRef.current)) {
+          dataLayerRef.current.forEach((polygon: any) => {
+            if (polygon && polygon.setMap) {
+              polygon.setMap(null); // Remove from map
+            }
+          });
+        }
+        dataLayerRef.current = null;
+      } catch (error) {
+        console.error("Error removing existing boundary polygons:", error);
+      }
+    }
+
+    // Load India GeoJSON
+    fetch('/india.json')
+      .then(response => response.json())
+      .then(geoJsonData => {
+        if (!mapInstance || !window.mappls) {
+          console.error("Map instance or Mappls API not available");
+          return;
+        }
+
+        console.log(`✅ Loaded GeoJSON with ${geoJsonData.features.length} features`);
+        console.log(`🔍 Available Mappls APIs:`, Object.keys(window.mappls || {}));
+        console.log(`🔍 window.mappls.Polygon type:`, typeof window.mappls?.Polygon);
+
+        // Determine opacity based on active tool
+        const currentOpacity = activeGISTool && boundarySettings.dimWhenToolActive
+          ? boundarySettings.dimmedOpacity
+          : boundarySettings.opacity;
+
+        // Create polygons for each feature using Mappls Polygon API
+        const polygons: any[] = [];
+
+        geoJsonData.features.forEach((feature: any) => {
+          if (!feature || !feature.properties || !feature.geometry) return;
+
+          // Get state name from various property fields
+          const stateName = feature.properties.NAME_1 ||
+                          feature.properties.ST_NM ||
+                          feature.properties.st_nm ||
+                          feature.properties.name;
+
+          if (!stateName) return;
+
+          // Check if this state is in user's assigned regions
+          const isAssigned = assignedRegions.some(region => {
+            const normalized1 = region.toLowerCase().trim();
+            const normalized2 = stateName.toLowerCase().trim();
+            return normalized1 === normalized2 ||
+                   normalized1.includes(normalized2) ||
+                   normalized2.includes(normalized1);
+          });
+
+          // Convert GeoJSON coordinates to Mappls format
+          const convertCoordinates = (coords: any): any => {
+            if (typeof coords[0] === 'number') {
+              // Single coordinate pair [lng, lat]
+              return { lat: coords[1], lng: coords[0] };
+            }
+            // Array of coordinates
+            return coords.map((coord: any) => convertCoordinates(coord));
+          };
+
+          // Handle different geometry types
+          let paths: any[] = [];
+
+          if (feature.geometry.type === 'Polygon') {
+            paths = feature.geometry.coordinates.map((ring: any) =>
+              ring.map((coord: any) => ({ lat: coord[1], lng: coord[0] }))
+            );
+          } else if (feature.geometry.type === 'MultiPolygon') {
+            // Flatten MultiPolygon into multiple paths
+            feature.geometry.coordinates.forEach((polygon: any) => {
+              polygon.forEach((ring: any) => {
+                paths.push(ring.map((coord: any) => ({ lat: coord[1], lng: coord[0] })));
+              });
+            });
+          }
+
+          // Determine styling based on assignment
+          // Only show borders, no fill (as requested)
+          let fillColor: string = 'transparent';
+          let fillOpacity: number = 0;
+          let strokeColor: string;
+          let strokeWeight: number;
+          let strokeOpacity: number;
+          let visible: boolean = true;
+
+          if (isAssigned) {
+            // Assigned region - TESTING WITH BRIGHT RED FOR MAXIMUM VISIBILITY
+            strokeColor = '#FF0000'; // Bright red for testing
+            strokeWeight = 5; // Thicker for visibility
+            strokeOpacity = 1.0; // Full opacity
+            console.log(`  ✅ ${stateName}: Assigned region - ${strokeColor} (TEST MODE)`);
+          } else if (showOnlyAssigned) {
+            // Hide non-assigned regions completely
+            strokeColor = '#D1D5DB';
+            strokeWeight = 1;
+            strokeOpacity = 0.15;
+            console.log(`  ⚪ ${stateName}: Non-assigned (hidden)`);
+          } else {
+            // Non-assigned - show subtle border
+            strokeColor = '#9CA3AF'; // Gray
+            strokeWeight = 1;
+            strokeOpacity = 0.4;
+            console.log(`  ⚫ ${stateName}: Non-assigned (visible)`);
+          }
+
+          // Create polygon(s) for each path
+          paths.forEach((path: any, pathIndex: number) => {
+            try {
+              console.log(`    Creating polygon ${pathIndex + 1}/${paths.length} for ${stateName} with ${path.length} points`);
+
+              // Create polygon - try WITHOUT paths in constructor, set them after
+              const polygonOptions: any = {
+                map: mapInstance,
+                fillColor: fillColor,
+                fillOpacity: fillOpacity,
+                strokeColor: strokeColor,
+                strokeWeight: strokeWeight,
+                strokeOpacity: strokeOpacity,
+                visible: visible,
+                clickable: true,
+                geodesic: false,
+                zIndex: 1000 // Ensure polygon is on top
+              };
+
+              const polygon = new window.mappls.Polygon(polygonOptions);
+
+              // Set the path AFTER creating the polygon
+              if (polygon.setPath) {
+                polygon.setPath(path);
+                console.log(`    🔧 Path set using setPath()`);
+              } else if (polygon.setPaths) {
+                polygon.setPaths([path]);
+                console.log(`    🔧 Path set using setPaths()`);
+              }
+
+              console.log(`    ✅ Polygon created successfully`);
+              console.log(`    📊 Polygon object:`, polygon);
+              console.log(`    📊 Polygon methods:`, {
+                hasSetMap: typeof polygon.setMap,
+                hasGetMap: typeof polygon.getMap,
+                hasSetPath: typeof polygon.setPath,
+                hasSetPaths: typeof polygon.setPaths,
+                hasAddListener: typeof polygon.addListener
+              });
+
+              // Add click listener for popup using Mappls event API
+              try {
+                window.mappls.event.addListener(polygon, 'click', (e: any) => {
+                  const content = createRegionInfoContent(stateName, isAssigned, user);
+                  const infoWindow = new window.mappls.InfoWindow({
+                    content: content,
+                    position: { lng: e.lngLat.lng, lat: e.lngLat.lat }
+                  });
+                  infoWindow.open(mapInstance);
+                });
+              } catch (err) {
+                console.log(`ℹ️ Could not add click listener to ${stateName} polygon`);
+              }
+
+              polygons.push(polygon);
+            } catch (error) {
+              console.error(`Error creating polygon for ${stateName}:`, error);
+            }
+          });
+        });
+
+        // Store polygon array
+        dataLayerRef.current = polygons;
+
+        console.log(`✅ India state boundaries loaded: ${polygons.length} polygons created`);
+      })
+      .catch(error => {
+        console.error("Failed to load India GeoJSON:", error);
+        dispatch(
+          addNotification({
+            type: "error",
+            title: "Boundary Load Error",
+            message: "Failed to load India state boundaries",
+            autoClose: true,
+            duration: 5000
+          })
+        );
+      });
+
+    // Cleanup function
+    return () => {
+      if (dataLayerRef.current && mapInstance) {
+        try {
+          // dataLayerRef.current is now an array of Mappls Polygons
+          if (Array.isArray(dataLayerRef.current)) {
+            dataLayerRef.current.forEach((polygon: any) => {
+              if (polygon && polygon.setMap) {
+                polygon.setMap(null);
+              }
+            });
+          }
+          dataLayerRef.current = null;
+        } catch (error) {
+          console.error("Error cleaning up boundary polygons:", error);
+        }
+      }
+    };
   }, [
     mapInstance,
     assignedRegions,

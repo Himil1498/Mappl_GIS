@@ -1,9 +1,17 @@
 import React, { useState, useEffect } from "react";
 
 interface MapControlsPanelProps {
-  map: google.maps.Map | null;
+  map: any | null; // Mappls/Leaflet map instance
   onOpenSettings?: () => void;
 }
+
+// Map type styles for Mappls (tile layer styles)
+const MAPPLS_MAP_STYLES: Record<string, string> = {
+  standard: "standard",   // Default vector map
+  hybrid: "hybrid",       // Satellite + labels
+  satellite: "satellite", // Pure satellite imagery
+  terrain: "terrain"      // Terrain/topographic
+};
 
 /**
  * Custom Map Controls Panel
@@ -14,8 +22,9 @@ const MapControlsPanel: React.FC<MapControlsPanelProps> = ({
   onOpenSettings
 }) => {
   const [isMapTypeOpen, setIsMapTypeOpen] = useState(false);
-  const [currentMapType, setCurrentMapType] = useState<string>("hybrid");
+  const [currentMapType, setCurrentMapType] = useState<string>("standard");
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [currentTileLayer, setCurrentTileLayer] = useState<any>(null);
   const mapTypeRef = React.useRef<HTMLDivElement>(null);
 
   // Close map type dropdown on outside click
@@ -37,148 +46,186 @@ const MapControlsPanel: React.FC<MapControlsPanelProps> = ({
     }
   }, [isMapTypeOpen]);
 
-  // Map type options
+  // Map type options for Mappls
   const mapTypes = [
-    { id: "roadmap", name: "Roadmap", icon: "🗺️" },
-    { id: "satellite", name: "Satellite", icon: "🛰️" },
+    { id: "standard", name: "Standard", icon: "🗺️" },
     { id: "hybrid", name: "Hybrid", icon: "🌍" },
+    { id: "satellite", name: "Satellite", icon: "🛰️" },
     { id: "terrain", name: "Terrain", icon: "⛰️" }
   ];
 
   /**
    * Zoom In
+   * Uses Mappls native API
    */
   const handleZoomIn = () => {
-    if (!map) return;
-    const currentZoom = map.getZoom() || 5;
-    map.setZoom(currentZoom + 1);
+    if (!map) {
+      console.error('❌ Zoom In: Map instance is null');
+      return;
+    }
+
+    try {
+      const currentZoom = map.getZoom();
+      console.log('📍 Current zoom:', currentZoom, '→ Zooming to:', currentZoom + 1);
+      map.setZoom(currentZoom + 1);
+      console.log('✅ Zoomed in successfully');
+    } catch (error) {
+      console.error('❌ Error zooming in:', error);
+      alert('Error zooming in. Please refresh the page.');
+    }
   };
 
   /**
    * Zoom Out
+   * Uses Mappls native API
    */
   const handleZoomOut = () => {
-    if (!map) return;
-    const currentZoom = map.getZoom() || 5;
-    map.setZoom(currentZoom - 1);
+    if (!map) {
+      console.error('❌ Zoom Out: Map instance is null');
+      return;
+    }
+
+    try {
+      const currentZoom = map.getZoom();
+      console.log('📍 Current zoom:', currentZoom, '→ Zooming to:', currentZoom - 1);
+      map.setZoom(currentZoom - 1);
+      console.log('✅ Zoomed out successfully');
+    } catch (error) {
+      console.error('❌ Error zooming out:', error);
+      alert('Error zooming out. Please refresh the page.');
+    }
   };
 
   /**
    * Get User's Live Location
-   * Uses Google Maps Geolocation API as primary method, browser geolocation as fallback
+   * Uses browser geolocation API and Mappls Marker
    */
   const handleMyLocation = async () => {
-    if (!map) return;
+    console.log('📍 Getting user location...');
 
-    const apiKey =
-      process.env.REACT_APP_GOOGLE_MAPS_API_KEY ||
-      "AIzaSyAT5j5Zy8q4XSHLi1arcpkce8CNvbljbUQ";
-
-    // Try Google Maps Geolocation API first
-    try {
-      const response = await fetch(
-        `https://www.googleapis.com/geolocation/v1/geolocate?key=${apiKey}`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json"
-          },
-          body: JSON.stringify({})
-        }
-      );
-
-      if (response.ok) {
-        const data = await response.json();
-        const pos = {
-          lat: data.location.lat,
-          lng: data.location.lng
-        };
-
-        map.setCenter(pos);
-        map.setZoom(15);
-
-        // Add marker at user's location
-        new google.maps.Marker({
-          position: pos,
-          map: map,
-          title: "Your Location (Google Geolocation)",
-          icon: {
-            path: google.maps.SymbolPath.CIRCLE,
-            scale: 10,
-            fillColor: "#4285F4",
-            fillOpacity: 1,
-            strokeColor: "#ffffff",
-            strokeWeight: 2
-          }
-        });
-
-        return; // Success, exit
-      }
-    } catch (error) {
-      console.warn(
-        "Google Maps Geolocation API failed, trying browser geolocation:",
-        error
-      );
+    if (!map) {
+      console.error('❌ Map instance is null');
+      alert("Error: Map is not ready. Please refresh the page.");
+      return;
     }
 
-    // Fallback to browser geolocation
+    if (!window.mappls) {
+      console.error('❌ Mappls API is not available');
+      alert("Error: Map library not loaded. Please refresh the page.");
+      return;
+    }
+
+    // Use browser geolocation
     if (navigator.geolocation) {
+      console.log('🔍 Requesting location permission...');
       navigator.geolocation.getCurrentPosition(
         (position) => {
-          const pos = {
-            lat: position.coords.latitude,
-            lng: position.coords.longitude
-          };
+          const lat = position.coords.latitude;
+          const lng = position.coords.longitude;
 
-          map.setCenter(pos);
-          map.setZoom(15);
+          console.log('✅ Location obtained:', { lat, lng });
 
-          // Add marker at user's location
-          new google.maps.Marker({
-            position: pos,
-            map: map,
-            title: "Your Location (Browser Geolocation)",
-            icon: {
-              path: google.maps.SymbolPath.CIRCLE,
-              scale: 10,
-              fillColor: "#4285F4",
-              fillOpacity: 1,
-              strokeColor: "#ffffff",
-              strokeWeight: 2
-            }
-          });
+          try {
+            console.log('🎯 Setting map center and zoom to user location');
+
+            // Pan to location and zoom using Mappls API
+            map.setCenter({ lat, lng });
+            map.setZoom(15);
+
+            console.log('📍 Creating location marker at:', { lat, lng });
+
+            // Create marker using Mappls API
+            const marker = new window.mappls.Marker({
+              map: map,
+              position: { lat, lng },
+              title: "Your Location",
+              draggable: false,
+              icon: {
+                path: window.mappls.SymbolPath?.CIRCLE || 'CIRCLE',
+                scale: 12,
+                fillColor: '#4285F4',
+                fillOpacity: 1,
+                strokeColor: '#ffffff',
+                strokeWeight: 3
+              }
+            });
+
+            console.log('✅ Marker created, adding info window');
+
+            // Add info window - must include content in constructor
+            const infoWindow = new window.mappls.InfoWindow({
+              content: `
+                <div style="padding: 10px; text-align: center;">
+                  <strong>📍 Your Location</strong><br/>
+                  <small>Latitude: ${lat.toFixed(6)}</small><br/>
+                  <small>Longitude: ${lng.toFixed(6)}</small><br/>
+                  <small style="color: #666; font-size: 11px;">Accuracy: ${position.coords.accuracy.toFixed(0)}m</small>
+                </div>
+              `,
+              position: { lng, lat }
+            });
+
+            // Show info window
+            infoWindow.open(map);
+
+            console.log('✅ Location marker and info window added successfully');
+          } catch (error) {
+            console.error('❌ Error adding location marker:', error);
+            console.error('Error details:', error);
+            alert("Error: Could not add location marker to map. Check console for details.");
+          }
         },
-        () => {
+        (error) => {
+          console.error('❌ Geolocation error:', error);
           alert(
-            "Error: Both Google Maps and browser geolocation services failed. Please check your location permissions and internet connection."
+            `Error: Could not get your location. ${error.message}\nPlease check your location permissions.`
           );
+        },
+        {
+          enableHighAccuracy: true,
+          timeout: 10000,
+          maximumAge: 0
         }
       );
     } else {
+      console.error('❌ Geolocation not supported');
       alert("Error: Your browser doesn't support geolocation.");
     }
   };
 
   /**
    * Resize map to show entire India
+   * Uses Mappls fitBounds API
    */
   const handleResizeToIndia = () => {
-    if (!map) return;
+    console.log('🗺️ Resizing map to show India...');
 
-    // // India bounds
-    // const indiaBounds = new google.maps.LatLngBounds(
-    //   // new google.maps.LatLng(6.4627, 68.1097), // Southwest
-    //   new google.maps.LatLng(5.4627, 50.1097), //Southwest
-    //   // new google.maps.LatLng(35.5138, 97.3953) // Northeast
-    //   new google.maps.LatLng(30.5138, 90.3953) // Northeast
-    // );
+    if (!map) {
+      console.error('❌ Map instance is null');
+      alert("Error: Map is not ready. Please refresh the page.");
+      return;
+    }
 
-    const indiaBounds = new google.maps.LatLngBounds(
-      new google.maps.LatLng(7.0, 68.5),
-      new google.maps.LatLng(35.0, 97.0)
-    );
+    if (!window.mappls) {
+      console.error('❌ Mappls API is not available');
+      alert("Error: Map library not loaded. Please refresh the page.");
+      return;
+    }
 
-    map.fitBounds(indiaBounds);
+    try {
+      // India bounds using Mappls LatLngBounds
+      const indiaBounds = new window.mappls.LatLngBounds(
+        { lat: 7.0, lng: 68.5 },  // Southwest
+        { lat: 35.0, lng: 97.0 }  // Northeast
+      );
+
+      console.log('🎯 Fitting bounds to India');
+      map.fitBounds(indiaBounds);
+      console.log('✅ Map resized to India');
+    } catch (error) {
+      console.error('❌ Error resizing map:', error);
+      alert("Error: Could not resize map to India.");
+    }
   };
 
   /**
@@ -197,13 +244,53 @@ const MapControlsPanel: React.FC<MapControlsPanelProps> = ({
   };
 
   /**
-   * Change Map Type
+   * Change Map Type for Mappls
+   * Uses Mappls setMapTypeId API
    */
   const handleMapTypeChange = (typeId: string) => {
-    if (!map) return;
-    map.setMapTypeId(typeId as google.maps.MapTypeId);
-    setCurrentMapType(typeId);
-    setIsMapTypeOpen(false);
+    if (!map) {
+      console.error('❌ Map instance is null');
+      return;
+    }
+
+    console.log(`🗺️ Changing map type to: ${typeId}`);
+
+    try {
+      // Map our type IDs to Mappls MapTypeId
+      let mapTypeId: 'roadmap' | 'satellite' | 'hybrid' | 'terrain';
+
+      switch (typeId) {
+        case 'satellite':
+          mapTypeId = 'satellite';
+          break;
+        case 'hybrid':
+          mapTypeId = 'hybrid';
+          break;
+        case 'terrain':
+          mapTypeId = 'terrain';
+          break;
+        case 'standard':
+        default:
+          mapTypeId = 'roadmap';
+          break;
+      }
+
+      console.log(`🎯 Setting Mappls map type to: ${mapTypeId}`);
+
+      // Use Mappls native setMapTypeId method
+      if (map.setMapTypeId) {
+        map.setMapTypeId(mapTypeId);
+        setCurrentMapType(typeId);
+        setIsMapTypeOpen(false);
+        console.log(`✅ Map type changed to ${typeId}`);
+      } else {
+        console.error('❌ setMapTypeId method not available on map');
+        alert('Error: Map type change is not supported by this map instance.');
+      }
+    } catch (error) {
+      console.error('❌ Error changing map type:', error);
+      alert(`Error changing map type: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
   };
 
   /**
@@ -222,28 +309,30 @@ const MapControlsPanel: React.FC<MapControlsPanelProps> = ({
 
     console.log("🔄 Refreshing map...");
 
-    // Store current state
-    const currentCenter = map.getCenter();
-    const currentZoom = map.getZoom();
-    const currentMapType = map.getMapTypeId();
+    try {
+      // Store current state
+      const currentCenter = map.getCenter();
+      const currentZoom = map.getZoom();
 
-    if (currentCenter && currentZoom) {
-      // Trigger resize event to redraw tiles
-      google.maps.event.trigger(map, "resize");
-
-      // Force reload by slightly changing zoom
-      const tempZoom = currentZoom + 0.001;
-      map.setZoom(tempZoom);
-
-      // Reset to original state after a brief delay
-      setTimeout(() => {
-        map.setZoom(currentZoom);
-        map.setCenter(currentCenter);
-        if (currentMapType) {
-          map.setMapTypeId(currentMapType);
+      if (currentCenter && currentZoom) {
+        // Leaflet method to invalidate and redraw
+        if (map.invalidateSize) {
+          map.invalidateSize();
         }
-        console.log("✅ Map refreshed successfully");
-      }, 50);
+
+        // Force reload by slightly changing zoom
+        const tempZoom = currentZoom + 0.001;
+        map.setZoom(tempZoom);
+
+        // Reset to original state after a brief delay
+        setTimeout(() => {
+          map.setZoom(currentZoom);
+          map.setView([currentCenter.lat, currentCenter.lng], currentZoom);
+          console.log("✅ Map refreshed successfully");
+        }, 50);
+      }
+    } catch (error) {
+      console.error("Error refreshing map:", error);
     }
   };
 

@@ -68,68 +68,41 @@ exports.saveUserPreferences = async (req, res) => {
       preferences
     } = req.body;
 
-    // Check if preferences already exist
-    const [existing] = await pool.query(
-      'SELECT id FROM user_map_preferences WHERE user_id = ?',
-      [userId]
+    // Use INSERT ... ON DUPLICATE KEY UPDATE to handle race conditions
+    await pool.query(
+      `INSERT INTO user_map_preferences
+        (user_id, default_map_type, default_zoom, default_center, default_region_id,
+         theme, measurement_unit, show_coordinates, show_scale, auto_save_enabled,
+         notifications_enabled, preferences)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE
+         default_map_type = COALESCE(VALUES(default_map_type), default_map_type),
+         default_zoom = COALESCE(VALUES(default_zoom), default_zoom),
+         default_center = COALESCE(VALUES(default_center), default_center),
+         default_region_id = COALESCE(VALUES(default_region_id), default_region_id),
+         theme = COALESCE(VALUES(theme), theme),
+         measurement_unit = COALESCE(VALUES(measurement_unit), measurement_unit),
+         show_coordinates = COALESCE(VALUES(show_coordinates), show_coordinates),
+         show_scale = COALESCE(VALUES(show_scale), show_scale),
+         auto_save_enabled = COALESCE(VALUES(auto_save_enabled), auto_save_enabled),
+         notifications_enabled = COALESCE(VALUES(notifications_enabled), notifications_enabled),
+         preferences = COALESCE(VALUES(preferences), preferences),
+         updated_at = CURRENT_TIMESTAMP`,
+      [
+        userId,
+        default_map_type || 'roadmap',
+        default_zoom || 10,
+        default_center ? JSON.stringify(default_center) : null,
+        default_region_id || null,
+        theme || 'auto',
+        measurement_unit || 'metric',
+        show_coordinates !== undefined ? show_coordinates : true,
+        show_scale !== undefined ? show_scale : true,
+        auto_save_enabled !== undefined ? auto_save_enabled : true,
+        notifications_enabled !== undefined ? notifications_enabled : true,
+        preferences ? JSON.stringify(preferences) : null
+      ]
     );
-
-    if (existing.length > 0) {
-      // Update existing preferences
-      await pool.query(
-        `UPDATE user_map_preferences SET
-          default_map_type = COALESCE(?, default_map_type),
-          default_zoom = COALESCE(?, default_zoom),
-          default_center = COALESCE(?, default_center),
-          default_region_id = COALESCE(?, default_region_id),
-          theme = COALESCE(?, theme),
-          measurement_unit = COALESCE(?, measurement_unit),
-          show_coordinates = COALESCE(?, show_coordinates),
-          show_scale = COALESCE(?, show_scale),
-          auto_save_enabled = COALESCE(?, auto_save_enabled),
-          notifications_enabled = COALESCE(?, notifications_enabled),
-          preferences = COALESCE(?, preferences),
-          updated_at = CURRENT_TIMESTAMP
-        WHERE user_id = ?`,
-        [
-          default_map_type,
-          default_zoom,
-          default_center ? JSON.stringify(default_center) : null,
-          default_region_id,
-          theme,
-          measurement_unit,
-          show_coordinates,
-          show_scale,
-          auto_save_enabled,
-          notifications_enabled,
-          preferences ? JSON.stringify(preferences) : null,
-          userId
-        ]
-      );
-    } else {
-      // Insert new preferences
-      await pool.query(
-        `INSERT INTO user_map_preferences
-          (user_id, default_map_type, default_zoom, default_center, default_region_id,
-           theme, measurement_unit, show_coordinates, show_scale, auto_save_enabled,
-           notifications_enabled, preferences)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [
-          userId,
-          default_map_type || 'roadmap',
-          default_zoom || 10,
-          default_center ? JSON.stringify(default_center) : null,
-          default_region_id || null,
-          theme || 'auto',
-          measurement_unit || 'metric',
-          show_coordinates !== undefined ? show_coordinates : true,
-          show_scale !== undefined ? show_scale : true,
-          auto_save_enabled !== undefined ? auto_save_enabled : true,
-          notifications_enabled !== undefined ? notifications_enabled : true,
-          preferences ? JSON.stringify(preferences) : null
-        ]
-      );
-    }
 
     res.json({
       success: true,

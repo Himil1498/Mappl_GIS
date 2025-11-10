@@ -1089,6 +1089,36 @@ class ApiService {
     }
   }
 
+  /**
+   * Mappls Search Places API (via backend proxy)
+   */
+  async mapplsSearchPlaces(query: string): Promise<any> {
+    try {
+      const response = await apiClient.get(`/mappls/search`, {
+        params: { query }
+      });
+      return response.data;
+    } catch (error: any) {
+      console.error("Mappls search error:", error);
+      throw error;
+    }
+  }
+
+  /**
+   * Mappls Reverse Geocode API (via backend proxy)
+   */
+  async mapplsReverseGeocode(lat: number, lng: number): Promise<any> {
+    try {
+      const response = await apiClient.get(`/mappls/reverse-geocode`, {
+        params: { lat, lng }
+      });
+      return response.data;
+    } catch (error: any) {
+      console.error("Mappls reverse geocode error:", error);
+      throw error;
+    }
+  }
+
   // Generic HTTP methods for direct API access
   async get<T = any>(url: string, config?: any): Promise<{ data: T }> {
     const response = await apiClient.get<T>(url, config);
@@ -1154,6 +1184,8 @@ export const {
   createInfrastructure,
   updateInfrastructure,
   deleteInfrastructure,
+  mapplsSearchPlaces,
+  mapplsReverseGeocode,
   importKML,
   getImportPreview,
   saveImportedItems,

@@ -27,7 +27,12 @@
       "WebFetch(domain:developer.mappls.com)",
       "Bash(timeout /t 2)",
       "WebFetch(domain:about.mappls.com)",
-      "Bash(tasklist:*)"
+      "Bash(tasklist:*)",
+      "Bash(nul)",
+      "Bash(for file in CircleDrawingTool.tsx ElevationProfileTool.tsx InfrastructureManagementTool.tsx SectorRFTool.tsx)",
+      "Bash(timeout /t 5)",
+      "Bash(curl:*)",
+      "Bash(timeout:*)"
     ],
     "deny": [],
     "ask": []

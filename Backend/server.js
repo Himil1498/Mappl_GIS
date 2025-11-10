@@ -220,6 +220,10 @@ try {
   const passwordResetRequestRoutes = require("./src/routes/passwordResetRequest.routes");
   app.use("/api/password-reset-requests", passwordResetRequestRoutes);
 
+  // Mappls API Proxy routes
+  const mapplsProxyRoutes = require("./src/routes/mapplsProxy");
+  app.use("/api/mappls", mapplsProxyRoutes);
+
   console.log("✅ All routes loaded successfully");
 } catch (error) {
   console.warn("⚠️ Some routes not loaded yet:", error.message);

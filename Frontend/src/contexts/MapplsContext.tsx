@@ -104,16 +104,13 @@ export const MapplsProvider: React.FC<MapplsProviderProps> = ({
           setPlacesService(null); // Will implement Mappls Places API separately
         }
 
-        // Load India boundary for GIS tool restrictions
-        // TODO: Re-implement for Mappls (Google Maps dependency removed)
-        // Mappls is India-focused so boundary checking may not be needed
-        // try {
-        //   await loadIndiaBoundary();
-        //   console.log("India boundary loaded successfully");
-        // } catch (error) {
-        //   console.error("Failed to load India boundary:", error);
-        // }
-        console.log("India boundary check skipped (Mappls is India-focused)");
+        // Load India boundary for GIS tool restrictions and region display
+        try {
+          await loadIndiaBoundary();
+          console.log("India boundary loaded successfully");
+        } catch (error) {
+          console.error("Failed to load India boundary:", error);
+        }
 
         dispatch(
           addNotification({

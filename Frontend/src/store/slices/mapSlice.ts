@@ -21,17 +21,22 @@ export interface MapLayer {
 export interface MapViewport {
   center: { lat: number; lng: number };
   zoom: number;
-  bounds?: google.maps.LatLngBounds;
+  bounds?: {
+    north: number;
+    south: number;
+    east: number;
+    west: number;
+  };
 }
 
 interface MapState {
   // Core Map Instance (non-serializable)
-  mapInstance: google.maps.Map | null;
+  mapInstance: any | null;
   isMapLoaded: boolean;
 
   // Map Configuration
   viewport: MapViewport;
-  mapType: google.maps.MapTypeId;
+  mapType: 'roadmap' | 'satellite' | 'hybrid' | 'terrain';
 
   // Layers and Markers
   markers: MapMarker[];
@@ -68,7 +73,7 @@ const initialState: MapState = {
     center: INDIA_CENTER,
     zoom: 6,
   },
-  mapType: 'roadmap' as google.maps.MapTypeId,
+  mapType: 'roadmap',
 
   markers: [],
   layers: [],
@@ -94,7 +99,7 @@ const mapSlice = createSlice({
   initialState,
   reducers: {
     // Map Instance Management
-    setMapInstance: (state, action: PayloadAction<google.maps.Map | null>) => {
+    setMapInstance: (state, action: PayloadAction<any | null>) => {
       state.mapInstance = action.payload;
       state.isMapLoaded = !!action.payload;
     },
@@ -104,7 +109,7 @@ const mapSlice = createSlice({
       state.viewport = { ...state.viewport, ...action.payload };
     },
 
-    setMapType: (state, action: PayloadAction<google.maps.MapTypeId>) => {
+    setMapType: (state, action: PayloadAction<'roadmap' | 'satellite' | 'hybrid' | 'terrain'>) => {
       state.mapType = action.payload;
     },
 

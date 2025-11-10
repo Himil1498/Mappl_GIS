@@ -18,7 +18,7 @@ import {
 } from "../../types/search.types";
 
 interface GlobalSearchProps {
-  map: google.maps.Map | null;
+  map: any | null; // Mappls map instance
   onResultSelect?: (result: SearchResult) => void;
   onViewDetails?: (data: any, type: string, overlays: any[]) => void;
 }
@@ -34,9 +34,7 @@ const GlobalSearch: React.FC<GlobalSearchProps> = ({ map, onResultSelect, onView
   const [showBookmarks, setShowBookmarks] = useState(false);
   const [recentSearches, setRecentSearches] = useState<SearchQuery[]>([]);
   const [bookmarks, setBookmarks] = useState<any[]>([]);
-  const [currentOverlays, setCurrentOverlays] = useState<
-    google.maps.MVCObject[]
-  >([]);
+  const [currentOverlays, setCurrentOverlays] = useState<any[]>([]);
   const [dialogMessage, setDialogMessage] = useState<string | null>(null);
 
   // User filtering for admin/manager
@@ -89,7 +87,7 @@ const GlobalSearch: React.FC<GlobalSearchProps> = ({ map, onResultSelect, onView
     }
   }, [map]);
 
-  // Load users list for admin/manager
+  // Load users list for admin/manager`
   const loadUsersList = async () => {
     try {
       // ✅ Read from sessionStorage (not localStorage) - authSlice saves to sessionStorage
@@ -274,17 +272,18 @@ const GlobalSearch: React.FC<GlobalSearchProps> = ({ map, onResultSelect, onView
   };
 
   const clearAllOverlays = () => {
+    if (!map) return;
+
     currentOverlays.forEach((overlay) => {
-      if (overlay instanceof google.maps.Marker) {
-        overlay.setMap(null);
-      } else if (overlay instanceof google.maps.Polyline) {
-        overlay.setMap(null);
-      } else if (overlay instanceof google.maps.Polygon) {
-        overlay.setMap(null);
-      } else if (overlay instanceof google.maps.Circle) {
-        overlay.setMap(null);
-      } else if (overlay instanceof google.maps.InfoWindow) {
-        overlay.close();
+      try {
+        // Leaflet/Mappls overlay removal
+        if (overlay && overlay.remove) {
+          overlay.remove(); // Leaflet method
+        } else if (overlay && map.removeLayer) {
+          map.removeLayer(overlay); // Alternative Leaflet method
+        }
+      } catch (error) {
+        console.warn("Error removing overlay:", error);
       }
     });
     setCurrentOverlays([]);
@@ -650,96 +649,116 @@ const GlobalSearch: React.FC<GlobalSearchProps> = ({ map, onResultSelect, onView
         navigate('/map');
       }
     } else {
-      // For place/coordinate searches, use gradient style marker
-      if (map) {
-        map.panTo(result.location);
-        map.setZoom(15);
+      // For place/coordinate searches, use Leaflet/Mappls marker
+      if (!map || !window.L) {
+        console.error("Map or Leaflet not available");
+        return;
       }
 
-      const marker = new google.maps.Marker({
-        position: result.location,
-        map: map,
-        animation: google.maps.Animation.DROP,
-        title: result.name,
-        icon: {
-          path: google.maps.SymbolPath.CIRCLE,
-          scale: 10,
-          fillColor: result.type === "coordinates" ? "#6366F1" : "#3B82F6",
-          fillOpacity: 1,
-          strokeColor: "#FFFFFF",
-          strokeWeight: 2
-        },
-        label: {
-          text: result.type === "coordinates" ? "📍" : "📌",
-          color: "#FFFFFF",
-          fontSize: "14px"
-        }
+      // Pan to location and set zoom
+      map.setView([result.location.lat, result.location.lng], 15);
+
+      // Create custom marker icon
+      const markerColor = result.type === "coordinates" ? "#6366F1" : "#3B82F6";
+      const markerIcon = window.L.divIcon({
+        className: 'custom-search-marker',
+        html: `
+          <div style="
+            position: relative;
+            width: 30px;
+            height: 30px;
+            background: ${markerColor};
+            border: 3px solid white;
+            border-radius: 50%;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+            display: flex;
+            align-items: center;
+            justify-center: center;
+            font-size: 16px;
+          ">
+            <span style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);">
+              ${result.type === "coordinates" ? "📍" : "📌"}
+            </span>
+          </div>
+        `,
+        iconSize: [30, 30],
+        iconAnchor: [15, 15]
       });
 
-      const infoWindow = new google.maps.InfoWindow({
-        content: `
-          <div style="padding: 12px; max-width: 350px; font-family: system-ui, -apple-system, sans-serif;">
-            <div style="background: linear-gradient(135deg, ${
-              result.type === "coordinates"
-                ? "#6366F1 0%, #4F46E5"
-                : "#3B82F6 0%, #2563EB"
-            } 100%); color: white; padding: 12px; margin: -12px -12px 12px -12px; border-radius: 8px 8px 0 0;">
-              <div style="display: flex; align-items: center; margin-bottom: 4px;">
-                <span style="font-size: 20px; margin-right: 8px;">${
-                  result.type === "coordinates" ? "📍" : "📌"
-                }</span>
-                <h3 style="margin: 0; font-size: 18px; font-weight: 700;">${
-                  result.name
-                }</h3>
-              </div>
-              <p style="margin: 0; font-size: 12px; opacity: 0.9;">${
-                result.type === "coordinates" ? "Coordinates" : "Place"
-              }</p>
+      // Create marker
+      const marker = window.L.marker([result.location.lat, result.location.lng], {
+        icon: markerIcon,
+        title: result.name
+      }).addTo(map);
+
+      // Create popup content
+      const popupContent = `
+        <div style="padding: 12px; max-width: 350px; font-family: system-ui, -apple-system, sans-serif;">
+          <div style="background: linear-gradient(135deg, ${
+            result.type === "coordinates"
+              ? "#6366F1 0%, #4F46E5"
+              : "#3B82F6 0%, #2563EB"
+          } 100%); color: white; padding: 12px; margin: -12px -12px 12px -12px; border-radius: 8px 8px 0 0;">
+            <div style="display: flex; align-items: center; margin-bottom: 4px;">
+              <span style="font-size: 20px; margin-right: 8px;">${
+                result.type === "coordinates" ? "📍" : "📌"
+              }</span>
+              <h3 style="margin: 0; font-size: 18px; font-weight: 700;">${
+                result.name
+              }</h3>
             </div>
-            ${
-              result.address
-                ? `
-            <div style="background: #EFF6FF; padding: 10px; border-radius: 6px; margin-bottom: 10px; border-left: 3px solid #3B82F6;">
-              <p style="margin: 0; font-size: 13px; color: #1F2937;"><strong>📫 Address:</strong><br/>${result.address}</p>
-            </div>
-            `
-                : ""
-            }
-            ${
-              result.location
-                ? `
-            <div style="background: #F9FAFB; padding: 10px; border-radius: 6px; margin-bottom: 10px;">
-              <div style="display: grid; grid-template-columns: auto 1fr; gap: 8px; font-size: 13px;">
-                <span style="color: #6B7280; font-weight: 500;">📌 Coordinates:</span>
-                <span style="color: #1F2937; font-weight: 600; font-family: monospace;">${result.location.lat.toFixed(
-                  6
-                )}, ${result.location.lng.toFixed(6)}</span>
-              </div>
-            </div>
-            `
-                : ""
-            }
-            <div style="margin-top: 10px; display: flex; gap: 8px; justify-content: center;">
-              <button id="bookmark-btn-${
-                result.id
-              }" style="padding: 8px 16px; font-size: 13px; background: linear-gradient(135deg, #10B981 0%, #059669 100%); color: white; border: none; border-radius: 6px; cursor: pointer; font-weight: 600; box-shadow: 0 2px 4px rgba(16, 185, 129, 0.3);">
-                ⭐ Bookmark
-              </button>
-            </div>
-            <div style="border-top: 1px solid #E5E7EB; padding-top: 8px; margin-top: 8px;">
-              <p style="margin: 0; font-size: 11px; color: #9CA3AF; text-align: center;">Click on map to close</p>
+            <p style="margin: 0; font-size: 12px; opacity: 0.9;">${
+              result.type === "coordinates" ? "Coordinates" : "Place"
+            }</p>
+          </div>
+          ${
+            result.address
+              ? `
+          <div style="background: #EFF6FF; padding: 10px; border-radius: 6px; margin-bottom: 10px; border-left: 3px solid #3B82F6;">
+            <p style="margin: 0; font-size: 13px; color: #1F2937;"><strong>📫 Address:</strong><br/>${result.address}</p>
+          </div>
+          `
+              : ""
+          }
+          ${
+            result.location
+              ? `
+          <div style="background: #F9FAFB; padding: 10px; border-radius: 6px; margin-bottom: 10px;">
+            <div style="display: grid; grid-template-columns: auto 1fr; gap: 8px; font-size: 13px;">
+              <span style="color: #6B7280; font-weight: 500;">📌 Coordinates:</span>
+              <span style="color: #1F2937; font-weight: 600; font-family: monospace;">${result.location.lat.toFixed(
+                6
+              )}, ${result.location.lng.toFixed(6)}</span>
             </div>
           </div>
-        `
+          `
+              : ""
+          }
+          <div style="margin-top: 10px; display: flex; gap: 8px; justify-content: center;">
+            <button id="bookmark-btn-${
+              result.id
+            }" style="padding: 8px 16px; font-size: 13px; background: linear-gradient(135deg, #10B981 0%, #059669 100%); color: white; border: none; border-radius: 6px; cursor: pointer; font-weight: 600; box-shadow: 0 2px 4px rgba(16, 185, 129, 0.3);">
+              ⭐ Bookmark
+            </button>
+          </div>
+          <div style="border-top: 1px solid #E5E7EB; padding-top: 8px; margin-top: 8px;">
+            <p style="margin: 0; font-size: 11px; color: #9CA3AF; text-align: center;">Click on map to close</p>
+          </div>
+        </div>
+      `;
+
+      // Create and bind popup
+      const popup = marker.bindPopup(popupContent, {
+        maxWidth: 350,
+        className: 'custom-search-popup'
       });
 
-      infoWindow.open(map, marker);
+      // Open popup
+      popup.openPopup();
 
-      // Add bookmark functionality
-      google.maps.event.addListenerOnce(infoWindow, "domready", () => {
-        const bookmarkBtn = document.getElementById(
-          `bookmark-btn-${result.id}`
-        );
+      // Add bookmark functionality after popup opens
+      marker.on('popupopen', () => {
+        const bookmarkBtn = document.getElementById(`bookmark-btn-${result.id}`);
         if (bookmarkBtn && bookmarkService.current) {
           bookmarkBtn.addEventListener("click", () => {
             bookmarkService.current?.addBookmark({

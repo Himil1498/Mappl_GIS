@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import type { PolygonData } from "../../types/gisTools.types";
 import {
   isPointInsideIndia,
@@ -10,14 +10,17 @@ import { trackToolUsage } from "../../services/analyticsService";
 import { useAppSelector } from "../../store";
 import { polygonDrawingService } from "../../services/gisToolsService";
 import { showToast } from "../../utils/toast";
-import {
-  createLeafletMarker,
-  createLeafletPolygon
-} from "../../utils/mapVisualization";
 import { calculateHaversineDistance } from "../../utils/elevationUtils";
 
+// Extend window interface for Mappls API
+declare global {
+  interface Window {
+    mappls: any;
+  }
+}
+
 interface PolygonDrawingToolProps {
-  map: any | null; // Mapple map instance
+  map: any | null; // Mappls map instance
   onSave?: (polygon: PolygonData) => void;
   onClose?: () => void;
 }
@@ -36,12 +39,14 @@ const PolygonDrawingTool: React.FC<PolygonDrawingToolProps> = ({
   const [vertices, setVertices] = useState<Array<{ lat: number; lng: number }>>(
     []
   );
-  const [markers, setMarkers] = useState<any[]>([]); // Leaflet markers
-  const [polygon, setPolygon] = useState<any | null>(null); // Leaflet polygon
+  const [markers, setMarkers] = useState<any[]>([]);
+  const [polygon, setPolygon] = useState<any | null>(null);
+  const polygonRef = useRef<any>(null); // Keep current polygon reference
+  const verticesRef = useRef<Array<{ lat: number; lng: number }>>([]); // Keep current vertices reference
   const [area, setArea] = useState<number>(0);
   const [perimeter, setPerimeter] = useState<number>(0);
   const [name, setName] = useState<string>("");
-  const [color, setColor] = useState<string>("#FF0000");
+  const [color, setColor] = useState<string>("#3b82f6"); // Blue by default
   const [fillOpacity, setFillOpacity] = useState<number>(0.35);
   const [description, setDescription] = useState<string>("");
   const [showSaveDialog, setShowSaveDialog] = useState<boolean>(false);
@@ -60,161 +65,10 @@ const PolygonDrawingTool: React.FC<PolygonDrawingToolProps> = ({
   const [isToolboxCollapsed, setIsToolboxCollapsed] = useState<boolean>(false);
   const [saving, setSaving] = useState<boolean>(false);
 
-  // Initialize click listener
-  useEffect(() => {
-    if (!map || !isDrawing) return;
-
-    const handleMapClick = (e: any) => {
-      if (e.latlng) {
-        addVertex(e.latlng.lat, e.latlng.lng);
-      }
-    };
-
-    map.on("click", handleMapClick);
-
-    return () => {
-      map.off("click", handleMapClick);
-    };
-  }, [map, vertices, isDrawing]);
-
-  // Update polygon when vertices change
-  useEffect(() => {
-    if (!map || vertices.length < 3) {
-      if (polygon) {
-        map.removeLayer(polygon);
-        setPolygon(null);
-      }
-      return;
-    }
-
-    // Remove old polygon
-    if (polygon) {
-      map.removeLayer(polygon);
-    }
-
-    // Create new polygon using Leaflet
-    const latLngs = vertices.map(v => [v.lat, v.lng]) as [number, number][];
-    const newPolygon = window.L.polygon(latLngs, {
-      color: color,
-      fillColor: color,
-      fillOpacity: fillOpacity,
-      weight: 2,
-      opacity: 0.8
-    }).addTo(map);
-
-    // Add listeners for editable polygon
-    if (isDrawing) {
-      newPolygon.on("edit", () => {
-        updateVerticesFromPolygon(newPolygon);
-      });
-    }
-
-    // Enable editing if drawing mode is active
-    if (isDrawing && (newPolygon as any).editing) {
-      (newPolygon as any).editing.enable();
-    }
-
-    setPolygon(newPolygon);
-
-    // Calculate area and perimeter
-    calculateGeometry();
-  }, [vertices, map, color, fillOpacity, isDrawing]);
-
-  /**
-   * Add a new vertex
-   */
-  const addVertex = async (lat: number, lng: number) => {
-    // Check if vertex is inside India
-    if (!isPointInsideIndia(lat, lng)) {
-      showOutsideIndiaWarning();
-      return;
-    }
-
-    // Check if point is in assigned region (Region-based access control)
-    const regionCheck = await isPointInAssignedRegion(lat, lng, user);
-    if (!regionCheck.allowed) {
-      showToast.error(
-        regionCheck.message ||
-          "You don't have access to this region. Contact your administrator."
-      );
-      return;
-    }
-
-    const newVertex = { lat, lng };
-    setVertices((prev) => [...prev, newVertex]);
-
-    // Create marker
-    if (map) {
-      const markerIndex = vertices.length;
-      const marker = window.L.marker([lat, lng], {
-        draggable: isDrawing,
-        icon: window.L.divIcon({
-          className: 'custom-polygon-marker',
-          html: `<div style="background-color: #3b82f6; color: white; border-radius: 50%; width: 24px; height: 24px; display: flex; align-items: center; justify-content: center; font-weight: bold; border: 2px solid white; box-shadow: 0 2px 4px rgba(0,0,0,0.3);">${markerIndex + 1}</div>`,
-          iconSize: [24, 24],
-          iconAnchor: [12, 12]
-        })
-      }).addTo(map);
-
-      marker.bindTooltip(`Vertex ${markerIndex + 1}`, { permanent: false });
-
-      // Update vertex on drag
-      if (isDrawing) {
-        marker.on("dragend", (e: any) => {
-          const newPos = e.target.getLatLng();
-          if (newPos) {
-            updateVertex(markerIndex, newPos.lat, newPos.lng);
-          }
-        });
-      }
-
-      setMarkers((prev) => [...prev, marker]);
-    }
-  };
-
-  /**
-   * Update existing vertex
-   */
-  const updateVertex = (index: number, lat: number, lng: number) => {
-    setVertices((prev) => {
-      const updated = [...prev];
-      updated[index] = { lat, lng };
-      return updated;
-    });
-  };
-
-  /**
-   * Update vertices from polygon path changes
-   */
-  const updateVerticesFromPolygon = (poly: any) => {
-    const latLngs = poly.getLatLngs()[0]; // Get the first ring of coordinates
-    const newVertices: Array<{ lat: number; lng: number }> = [];
-    latLngs.forEach((latLng: any) => {
-      newVertices.push({ lat: latLng.lat, lng: latLng.lng });
-    });
-    setVertices(newVertices);
-  };
-
-  /**
-   * Remove last vertex (undo)
-   */
-  const undoLastVertex = () => {
-    if (vertices.length === 0) return;
-
-    // Remove last marker
-    const lastMarker = markers[markers.length - 1];
-    if (lastMarker && map) {
-      map.removeLayer(lastMarker);
-    }
-
-    setVertices((prev) => prev.slice(0, -1));
-    setMarkers((prev) => prev.slice(0, -1));
-  };
-
   /**
    * Calculate area and perimeter
    */
-  const calculateGeometry = () => {
+  const calculateGeometry = useCallback(() => {
     if (vertices.length < 3) {
       setArea(0);
       setPerimeter(0);
@@ -258,6 +112,298 @@ const PolygonDrawingTool: React.FC<PolygonDrawingToolProps> = ({
       );
     }
     setPerimeter(calculatedPerimeter);
+  }, [vertices]);
+
+  // Sync vertices to ref
+  useEffect(() => {
+    verticesRef.current = vertices;
+  }, [vertices]);
+
+  // Initialize click listener
+  useEffect(() => {
+    if (!map || !isDrawing || !window.mappls) return;
+
+    let isProcessingClick = false; // Debounce flag
+
+    const handleMapClick = async (e: any) => {
+      // Prevent duplicate clicks
+      if (isProcessingClick) {
+        console.log("⏭️ Skipping duplicate click");
+        return;
+      }
+
+      isProcessingClick = true;
+      console.log("🎯 Polygon click detected:", e);
+
+      // Mappls event object structure
+      let lat, lng;
+
+      if (e.lngLat) {
+        // Mappls format
+        lat = e.lngLat.lat;
+        lng = e.lngLat.lng;
+      } else if (e.position) {
+        // Alternative Mappls format
+        lat = e.position.lat;
+        lng = e.position.lng;
+      } else if (e.latlng) {
+        // Leaflet format
+        lat = e.latlng.lat;
+        lng = e.latlng.lng;
+      }
+
+      if (lat !== undefined && lng !== undefined) {
+        console.log("📍 Adding vertex at:", lat, lng, "Current count:", verticesRef.current.length);
+
+        // Inline vertex adding to avoid stale closure
+        const newVertex = { lat, lng };
+        const markerIndex = verticesRef.current.length; // Get current index from ref
+
+        console.log("✅ Adding vertex #", markerIndex + 1, newVertex);
+
+        // Update ref immediately to prevent duplicate indices
+        const updatedVertices = [...verticesRef.current, newVertex];
+        verticesRef.current = updatedVertices;
+
+        // Create marker
+        if (map && window.mappls) {
+          try {
+            const marker = new window.mappls.Marker({
+              position: { lat, lng },
+              map: map,
+              draggable: isDrawing,
+              title: `Vertex ${markerIndex + 1}`,
+              html: `
+              <div class="polygon-marker-wrapper" style="position: relative; cursor: pointer;">
+                <svg width="28" height="36" viewBox="0 0 28 36" xmlns="http://www.w3.org/2000/svg" style="filter: drop-shadow(0 2px 4px rgba(0,0,0,0.3));">
+                  <defs>
+                    <linearGradient id="polygonMarker${markerIndex}" x1="0%" y1="0%" x2="0%" y2="100%">
+                      <stop offset="0%" style="stop-color:#3b82f6;stop-opacity:1" />
+                      <stop offset="100%" style="stop-color:#2563eb;stop-opacity:1" />
+                    </linearGradient>
+                  </defs>
+                  <path d="M14 0C8.5 0 4 4.5 4 10c0 7.5 10 26 10 26s10-18.5 10-26c0-5.5-4.5-10-10-10z"
+                        fill="url(#polygonMarker${markerIndex})"
+                        stroke="white"
+                        stroke-width="1.5"/>
+                  <circle cx="14" cy="10" r="7" fill="white"/>
+                </svg>
+                <div style="
+                  position: absolute;
+                  top: 3px;
+                  left: 50%;
+                  transform: translateX(-50%);
+                  font-size: 12px;
+                  font-weight: 700;
+                  color: #2563eb;
+                  font-family: 'Roboto', Arial, sans-serif;
+                  user-select: none;
+                  pointer-events: none;
+                ">${markerIndex + 1}</div>
+              </div>
+              `
+            });
+
+            console.log("✅ Marker created with number:", markerIndex + 1);
+
+            setMarkers((prev) => [...prev, marker]);
+            setVertices(updatedVertices); // Use the updated vertices
+          } catch (error) {
+            console.error("❌ Error creating marker:", error);
+          }
+        }
+      } else {
+        console.error("❌ Could not extract coordinates from event:", e);
+      }
+
+      // Reset debounce flag after a short delay
+      setTimeout(() => {
+        isProcessingClick = false;
+      }, 100);
+    };
+
+    // Add click event listener
+    const listener = window.mappls.event.addListener(map, "click", handleMapClick);
+
+    return () => {
+      // Remove event listener on cleanup
+      if (listener && listener.remove) {
+        listener.remove();
+      } else {
+        window.mappls.event.clearListeners(map, "click");
+      }
+    };
+  }, [map, isDrawing]); // Using ref to avoid stale closure
+
+  // Update polygon when vertices change
+  useEffect(() => {
+    if (!map || vertices.length < 3 || !window.mappls) {
+      // Remove existing polygon if we have less than 3 vertices
+      if (polygonRef.current) {
+        try {
+          console.log("🗑️ Removing polygon (less than 3 vertices), polygon ID:", polygonRef.current.id);
+
+          // Mappls API: Use removeLayer to remove polygon from map
+          if (window.mappls && window.mappls.removeLayer && polygonRef.current.id) {
+            window.mappls.removeLayer({map: map, layer: polygonRef.current});
+            console.log("✅ Polygon removed using removeLayer");
+          } else if (polygonRef.current.setPath && typeof polygonRef.current.setPath === 'function') {
+            // Alternative: Set empty path to hide polygon
+            polygonRef.current.setPath([]);
+            console.log("✅ Polygon hidden using setPath([])");
+          } else {
+            console.log("⚠️ No removal method found for polygon");
+          }
+
+        } catch (err) {
+          console.error("❌ Could not remove polygon:", err);
+        }
+        polygonRef.current = null;
+        setPolygon(null);
+      }
+      return;
+    }
+
+    // Remove old polygon using ref
+    if (polygonRef.current) {
+      try {
+        console.log("🗑️ Removing old polygon before creating new one, ID:", polygonRef.current.id);
+
+        // Mappls API: Use removeLayer
+        if (window.mappls && window.mappls.removeLayer && polygonRef.current.id) {
+          window.mappls.removeLayer({map: map, layer: polygonRef.current});
+          console.log("✅ Old polygon removed using removeLayer");
+        } else if (polygonRef.current.setPath && typeof polygonRef.current.setPath === 'function') {
+          polygonRef.current.setPath([]);
+          console.log("✅ Old polygon hidden using setPath([])");
+        }
+
+      } catch (err) {
+        console.error("❌ Could not remove old polygon:", err);
+      }
+      polygonRef.current = null;
+    }
+
+    // Create new polygon using Mappls Polygon
+    const path = vertices.map(v => ({ lat: v.lat, lng: v.lng }));
+
+    try {
+      console.log("🎨 Creating polygon with", vertices.length, "vertices, color:", color, "opacity:", fillOpacity);
+
+      const newPolygon = new window.mappls.Polygon({
+        map: map,
+        paths: path,
+        strokeColor: color,
+        strokeOpacity: 0.8,
+        strokeWeight: 2,
+        fillColor: color,
+        fillOpacity: fillOpacity,
+        editable: isDrawing,
+        draggable: false
+      });
+
+      console.log("✅ Polygon created successfully");
+      console.log("📊 Polygon object:", newPolygon);
+      console.log("📊 Polygon methods:", {
+        hasRemove: typeof newPolygon.remove,
+        hasSetMap: typeof newPolygon.setMap,
+        hasSetPath: typeof newPolygon.setPath,
+        hasSetPaths: typeof newPolygon.setPaths,
+        hasGetMap: typeof newPolygon.getMap
+      });
+
+      // Add listeners for editable polygon only if it supports events
+      if (isDrawing && newPolygon.addListener) {
+        try {
+          window.mappls.event.addListener(newPolygon, "path_changed", () => {
+            updateVerticesFromPolygon(newPolygon);
+          });
+        } catch (err) {
+          console.log("ℹ️ Polygon path_changed event not supported");
+        }
+      }
+
+      // Store in both state and ref
+      polygonRef.current = newPolygon;
+      setPolygon(newPolygon);
+
+      // Calculate area and perimeter
+      calculateGeometry();
+    } catch (error) {
+      console.error("❌ Error creating polygon:", error);
+    }
+  }, [vertices, map, color, fillOpacity, isDrawing, calculateGeometry]); // Auto-update polygon
+
+
+  /**
+   * Update existing vertex
+   */
+  const updateVertex = (index: number, lat: number, lng: number) => {
+    setVertices((prev) => {
+      const updated = [...prev];
+      updated[index] = { lat, lng };
+      return updated;
+    });
+  };
+
+  /**
+   * Update vertices from polygon path changes
+   */
+  const updateVerticesFromPolygon = (poly: any) => {
+    if (!poly || !poly.getPaths) return;
+
+    const path = poly.getPaths();
+    const newVertices: Array<{ lat: number; lng: number }> = [];
+
+    if (path && path.length > 0) {
+      path.forEach((point: any) => {
+        newVertices.push({ lat: point.lat, lng: point.lng });
+      });
+      setVertices(newVertices);
+    }
+  };
+
+  /**
+   * Remove last vertex (undo)
+   */
+  const undoLastVertex = () => {
+    console.log("🔙 Undo clicked - vertices:", vertices.length, "markers:", markers.length);
+
+    if (vertices.length === 0) {
+      console.log("⚠️ No vertices to undo");
+      return;
+    }
+
+    // Remove last marker
+    const lastMarker = markers[markers.length - 1];
+    console.log("🗑️ Removing last marker:", lastMarker);
+
+    if (lastMarker) {
+      try {
+        if (lastMarker.remove) {
+          lastMarker.remove();
+          console.log("✅ Marker removed using remove()");
+        } else if (lastMarker.setMap) {
+          lastMarker.setMap(null);
+          console.log("✅ Marker removed using setMap(null)");
+        }
+      } catch (err) {
+        console.error("❌ Could not remove last marker:", err);
+      }
+    }
+
+    // Update both state and ref
+    const updatedVertices = vertices.slice(0, -1);
+    verticesRef.current = updatedVertices;
+    setVertices(updatedVertices);
+
+    console.log("📍 Vertices after undo:", updatedVertices.length);
+
+    setMarkers((prev) => {
+      const updated = prev.slice(0, -1);
+      console.log("📌 Markers after undo:", updated.length);
+      return updated;
+    });
   };
 
   /**
@@ -272,13 +418,14 @@ const PolygonDrawingTool: React.FC<PolygonDrawingToolProps> = ({
 
     // Make markers non-draggable
     markers.forEach((marker) => {
-      marker.dragging?.disable();
-      marker.options.draggable = false;
+      if (marker && marker.setDraggable) {
+        marker.setDraggable(false);
+      }
     });
 
     // Make polygon non-editable
-    if (polygon && (polygon as any).editing) {
-      (polygon as any).editing.disable();
+    if (polygon && polygon.setEditable) {
+      polygon.setEditable(false);
     }
   };
 
@@ -286,22 +433,59 @@ const PolygonDrawingTool: React.FC<PolygonDrawingToolProps> = ({
    * Clear all vertices
    */
   const clearAll = () => {
-    if (!map) return;
+    console.log("🗑️ Clear All clicked - vertices:", vertices.length, "markers:", markers.length);
 
-    // Remove markers
-    markers.forEach((marker) => map.removeLayer(marker));
-
-    // Remove polygon
-    if (polygon) {
-      map.removeLayer(polygon);
+    if (!map) {
+      console.log("⚠️ No map available");
+      return;
     }
 
+    // Remove markers
+    console.log("🗑️ Removing", markers.length, "markers");
+    markers.forEach((marker, index) => {
+      try {
+        if (marker && marker.remove) {
+          marker.remove();
+          console.log(`✅ Marker ${index + 1} removed using remove()`);
+        } else if (marker && marker.setMap) {
+          marker.setMap(null);
+          console.log(`✅ Marker ${index + 1} removed using setMap(null)`);
+        }
+      } catch (err) {
+        console.error(`❌ Could not remove marker ${index + 1}:`, err);
+      }
+    });
+
+    // Remove polygon using ref (more reliable)
+    if (polygonRef.current) {
+      console.log("🗑️ Removing polygon using ref, ID:", polygonRef.current.id);
+      try {
+        // Mappls API: Use removeLayer
+        if (window.mappls && window.mappls.removeLayer && polygonRef.current.id) {
+          window.mappls.removeLayer({map: map, layer: polygonRef.current});
+          console.log("✅ Polygon removed using removeLayer");
+        } else if (polygonRef.current.setPath && typeof polygonRef.current.setPath === 'function') {
+          polygonRef.current.setPath([]);
+          console.log("✅ Polygon hidden using setPath([])");
+        }
+        polygonRef.current = null;
+      } catch (err) {
+        console.error("❌ Could not remove polygon:", err);
+      }
+    } else {
+      console.log("ℹ️ No polygon ref to remove");
+    }
+
+    // Update both state and ref
+    verticesRef.current = [];
     setVertices([]);
     setMarkers([]);
     setPolygon(null);
     setArea(0);
     setPerimeter(0);
     setIsDrawing(true);
+
+    console.log("✅ Clear All complete");
   };
 
   /**
@@ -436,16 +620,7 @@ const PolygonDrawingTool: React.FC<PolygonDrawingToolProps> = ({
 
                 <div className="flex items-center space-x-1">
                   <button
-                    onClick={() => {
-                      if (!map) return;
-                      markers.forEach((m) => map.removeLayer(m));
-                      if (polygon) map.removeLayer(polygon);
-                      setVertices([]);
-                      setMarkers([]);
-                      setPolygon(null);
-                      setArea(0);
-                      setPerimeter(0);
-                    }}
+                    onClick={clearAll}
                     className="p-1.5 bg-red-500/80 hover:bg-red-500 rounded transition-all"
                     title="Clear all"
                   >
@@ -619,13 +794,15 @@ const PolygonDrawingTool: React.FC<PolygonDrawingToolProps> = ({
                 type="color"
                 value={color}
                 onChange={(e) => setColor(e.target.value)}
-                className="w-12 h-10 rounded border border-gray-300 dark:border-gray-600"
+                className="w-12 h-10 rounded border border-gray-300 dark:border-gray-600 cursor-pointer"
+                title="Pick a color"
               />
               <input
                 type="text"
                 value={color}
                 onChange={(e) => setColor(e.target.value)}
                 className="flex-1 px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md dark:bg-gray-700 dark:text-white"
+                placeholder="#FF0000"
               />
             </div>
           </div>
@@ -642,7 +819,10 @@ const PolygonDrawingTool: React.FC<PolygonDrawingToolProps> = ({
               step="0.05"
               value={fillOpacity}
               onChange={(e) => setFillOpacity(parseFloat(e.target.value))}
-              className="w-full"
+              className="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer dark:bg-gray-700"
+              style={{
+                background: `linear-gradient(to right, ${color}00 0%, ${color} 100%)`
+              }}
             />
           </div>
 

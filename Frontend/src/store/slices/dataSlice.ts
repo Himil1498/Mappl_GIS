@@ -1,10 +1,23 @@
 import { createSlice, PayloadAction } from '@reduxjs/toolkit';
 
+// Simple coordinate interface
+export interface LatLng {
+  lat: number;
+  lng: number;
+}
+
+export interface LatLngBounds {
+  north: number;
+  south: number;
+  east: number;
+  west: number;
+}
+
 export interface TelecomTower {
   id: string;
   name: string;
   type: 'cell_tower' | 'fiber_node' | 'base_station' | 'repeater';
-  position: { lat: number; lng: number };
+  position: LatLng;
   status: 'active' | 'inactive' | 'maintenance' | 'error';
   company: string;
   height: number;
@@ -21,7 +34,7 @@ export interface NetworkCoverage {
   tower_id: string;
   type: '2G' | '3G' | '4G' | '5G' | 'fiber';
   signal_strength: number;
-  coverage_area: google.maps.LatLng[];
+  coverage_area: LatLng[];
   quality_metrics: {
     latency: number;
     bandwidth: number;
@@ -35,7 +48,7 @@ export interface DataFilter {
   statusFilters: string[];
   dateRange: { start: string; end: string } | null;
   signalStrengthRange: { min: number; max: number };
-  geoBounds: google.maps.LatLngBounds | null;
+  geoBounds: LatLngBounds | null;
 }
 
 export interface ImportJob {

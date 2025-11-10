@@ -3252,12 +3252,15 @@ const DistanceMeasurementTool: React.FC<DistanceMeasurementToolProps> = ({
       const regionCheck = await isPointInAssignedRegion(lat, lng, user);
       if (!regionCheck.allowed) {
         console.warn("⚠️ Region access denied:", regionCheck.message);
-        showToast.warning(
-          regionCheck.message || "Testing mode: Adding point anyway"
+        showToast.error(
+          regionCheck.message || "You don't have access to this region"
         );
+        return; // BLOCK: Stop execution - don't add point
       }
     } catch (error) {
-      console.log("ℹ️ Region check skipped:", error);
+      console.error("ℹ️ Region check failed:", error);
+      showToast.error("Unable to verify region access. Please try again.");
+      return; // BLOCK: Stop execution on error
     }
 
     const pointIndex = points.length;
